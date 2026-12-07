@@ -1,15 +1,15 @@
 {
-  "version": "0.6.2",
-  "notes": "Fixed:\n- Cursor limits require an active Cursor CLI sign-in and recover routine token expiry automatically\n- Temporary Cursor update failures retain the last known limits and their original timestamp",
-  "pub_date": "2026-11-14T08:56:59.087729Z",
+  "version": "0.6.3",
+  "notes": "Fixed:\n- Menu Bar Popover cards now follow the provider switches in Settings\n- Cursor now selects sign-in credentials automatically without IDE/CLI buttons in Settings\n- Cursor sign-in problems show recovery instructions in both Overview and Menu Bar Popover after automatic recovery fails\n- Restore the compact Menu Bar Popover on left click in macOS 27",
+  "pub_date": "2026-12-07T13:58:36.664916Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRlRCRXlmWko4Q2tXZ2FnUGtYejNoNUZQS25PZ24wRXZrTjNUdTB6a3VrOFp1cDIzemRJOFNFQUZrZEtESjZqUDhjT1BReTVEK2hTM2dBbEx1LzJ0QjA1eXRYY3pWYlFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NjQ2NTIwCWZpbGU6QUkgTGltaXRzLmFwcC50YXIuZ3oKL0M4M0FncU1YWXhrNG9mR1p1U1I1RFNDRjcxYkNBTDBCNU8xNDdpV1Q3a1ZkbUdEZXFzWWNqNDhTaXZLdXEyRzd1MnhnNFhINEtENTJjamRwMlhKQkE9PQo=",
-      "url": "https://github.com/md2it/ai-limits/releases/download/v0.6.2/AI-Limits-v0.6.2-macos-arm64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRlRCRXlmWko4Q2xlbm5TVitIcmNmenlTbkl6VTlra212eCtLcGRPQy9SUVJhNW5XTHV0d20ydlIvaW5qWmM4bVhyWEQ1Tm9FQ0x1RHRNUjU4c29wdThIeHMyM1hXL1FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjUxNDU5CWZpbGU6QUkgTGltaXRzLmFwcC50YXIuZ3oJdmVyc2lvbjowLjYuMwpUSUlXODc0cm5UbVcwMHZjS0JpYVdQV0YvYkk0cEJLN1BocWFQSmRhSUI3b2FzQUg4UnY5MnhNRjZtYlZVREllQzkzeU1Gb2RmZEpTenFiSElCSk9BZz09Cg==",
+      "url": "https://github.com/md2it/ai-limits/releases/download/v0.6.3/AI-Limits-v0.6.3-macos-arm64.app.tar.gz"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRlRCRXlmWko4Q2l4SFNpSnBDK1NCQXVLSnV3cmp4eDd1RGp3L09PTDkveGxtVk5JQmo2eEtLdjlQV2IwMGhwKzVLWi9GTUtLN3c5ZHBmV3I5ZU5XNkJ3SHlhRnZOYkE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NjQ2NTA0CWZpbGU6QUkgTGltaXRzLmFwcC50YXIuZ3oKSnQrRHZhQ3ZFNXYyMitNNi9vL0kxTTRlMTgvMHlKeUE4a0dlQlI1VVp2N0NUUXNTeS9HNmJva251VDB5a1M4OUNHdzZpNk1zMU5QbUgzK1gyVG1BQ1E9PQo=",
-      "url": "https://github.com/md2it/ai-limits/releases/download/v0.6.2/AI-Limits-v0.6.2-macos-intel.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRlRCRXlmWko4Q3BwUG1vUGhaZVZqbUVLT2ZWUG83QVlSVWNQZGoxbU5MN0ZLMlNGVFViV1J6bDRTUzgrYlZDc1BwOWZTd3NNSlpmQ1NPYWtzWFlRcHBTMmsvOWdwRkFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjUxODQ2CWZpbGU6QUkgTGltaXRzLmFwcC50YXIuZ3oJdmVyc2lvbjowLjYuMwpCYWIwNVg2RmI5NXFDV1ZJN1l1TlFrNVlBVkVkb21tbmFsWnU3WHlkcGkvUktIMDE5ekNQeWFmRXNvT3Yzb2xEblBmSXp2eVVsa0daUDJFa3p1RW9EZz09Cg==",
+      "url": "https://github.com/md2it/ai-limits/releases/download/v0.6.3/AI-Limits-v0.6.3-macos-intel.app.tar.gz"
     }
   }
 }

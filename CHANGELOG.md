@@ -6,6 +6,8 @@ Format: each version groups its entries under plain-text labels, in this order w
 
 ## Unreleased
 
+## [v0.6.3](https://github.com/md2it/ai-limits/releases/tag/v0.6.3) — 2026-12-07
+
 Fixed:
 - Menu Bar Popover cards now follow the provider switches in Settings
 - Cursor now selects sign-in credentials automatically without IDE/CLI buttons in Settings
