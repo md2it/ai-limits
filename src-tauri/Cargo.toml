@@ -12,7 +12,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `image-png` enables `tauri::image::Image::from_bytes`, used to load the menu
 # bar template icon (icons/icon-tray.png) embedded in src/main.rs.
-tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-png"] }
+tauri = { version = "~2.12", features = ["tray-icon", "macos-private-api", "image-png"] }
 tauri-plugin-notification = "2"
 tokio = { version = "1", features = ["sync", "time"] }
 
@@ -64,6 +64,6 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # reused directly via its public `WebViewBuilder::build_as_child` API to
 # attach a WKWebView to the native NSPanel this crate builds — see the
 # module doc comment for why a raw hand-written WKWebView was not used
-# instead. Version pinned to the one tauri-runtime-wry 2.11.4 already
-# resolves (see Cargo.lock).
-wry = "0.55.1"
+# instead. Keep this aligned with the version tauri-runtime-wry resolves
+# (see Cargo.lock).
+wry = "0.57"

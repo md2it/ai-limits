@@ -264,6 +264,8 @@ If a later revision of this design introduces a genuinely separate helper proces
 
 Same as the existing Main Window: local unsigned debug builds via `npm run tauri:build:debug` (see [local-build.md](../setup/local-build.md)) are sufficient to test the Popover during development. No additional signing or provisioning step is needed to test it locally, for the same reason given above — it is not a separate signed target.
 
+On macOS 27, verify that a left click opens the compact provider cards with progress bars, a second left click closes the panel, and a right click opens only the Open AI Limits / Settings / Quit menu. Repeat with the Main Window hidden and with another application in fullscreen. The macOS 27 left-click fix requires `tray-icon` 0.25.1 or later, supplied by the Tauri 2.12 dependency line; an older tray dependency can show the context menu instead of delivering the left-click event.
+
 ## Open Items
 
 - **Resolved: `[update all]` icon.** It is now a hand-authored circular refresh glyph drawn at the panel's own icon scale, not a mirrored copy of the Main Window's refresh-cw glyph (which was produced by string-replacing the class attribute inside another module's markup — anything reformatting that module would have silently broken it). See [Toolbar](#toolbar).
