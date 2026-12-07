@@ -12,20 +12,7 @@ export const SETTINGS_STORAGE_KEY = "ai-limits-settings";
 export const THEME_STORAGE_KEY = "ai-limits-theme";
 export const PROVIDER_IDS = ["codex", "claude", "cursor"];
 
-// Tauri app-wide event name emitted (via window.__TAURI__.event.emit) after a
-// settings change is saved to localStorage, so other open windows in the
-// same app process — currently, the macOS Menu Bar Popover — can react
-// without polling or a `storage` event (which does not fire in the same
-// window that wrote the value, and is unreliable cross-window timing-wise
-// for this app's needs). See handleSettingsChange/handleDisplaySettingsChange
-// /handleUpdateFrequencyChange in settings.js (emitters) and popover.js (listener).
-//
-// Payload shape: { kind: "visibility" | "display" | "update-frequency" }.
-// `kind` documents which handler fired for readers that care to distinguish.
-// Listeners may treat them the same (re-derive state from localStorage) or
-// branch — popover.js reloads settings and re-renders on any kind, and also
-// reapplies refresh schedules so an update-frequency change takes effect
-// immediately.
+// The native bridge sends the Main Window settings snapshot to the Popover.
 export const SETTINGS_CHANGED_EVENT = "settings-changed";
 
 // Tauri app-wide event emitted after a *manual* theme change is saved (the

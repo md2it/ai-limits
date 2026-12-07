@@ -268,6 +268,14 @@ fn hide_popover_window(app: &tauri::AppHandle) {
     }
 }
 
+#[tauri::command]
+pub fn publish_app_settings(app: tauri::AppHandle, settings: serde_json::Value) {
+    #[cfg(target_os = "macos")]
+    crate::popover_panel::publish_app_settings(&app, settings);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, settings);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

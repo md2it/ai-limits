@@ -1,6 +1,7 @@
 import { initTheme, applyAppTheme, setManualTheme } from "./theme.js";
 import {
   initSettings,
+  publishAppSettings,
   syncSettingsInputs,
   handleSettingsChange,
   handleDisplaySettingsChange,
@@ -167,6 +168,7 @@ setupScreenshotShowcase();
 initProviderIntervals();
 applyAppTheme();
 syncSettingsInputs();
+publishAppSettings();
 syncBackgroundRefreshSchedule();
 window.__refreshProvidersFromSharedCache = () => refreshProvidersFromSharedCache();
 refreshButton.addEventListener("click", () => {

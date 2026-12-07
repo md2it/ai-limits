@@ -52,9 +52,10 @@ User experience:
 
 - Notifications controls whether the app sends system limit alerts for every notification type in [../../notifications/content.md](../../notifications/content.md), including low remaining and 100% again
 - Automatic updates controls application-version checks and downloads; it does not control provider-limit refreshes
-- Cursor, Cloud, and Codex control which provider blocks are shown and which providers are included in the next limits request
+- Cursor, Cloud, and Codex control which cards appear in Overview and the Menu Bar Popover and which providers are included in the next limits request
 - Cloud corresponds to Claude
-- Changing a toggle saves the choice and hides disabled provider blocks, but does not start a refresh
+- Changing a toggle saves the choice and updates both card lists immediately
+- A collection that has already started can finish after its provider is disabled
 - The update-frequency setting applies to every enabled provider; changing it does not start a refresh
 
 Settings storage:

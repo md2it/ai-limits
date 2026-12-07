@@ -27,22 +27,7 @@
 //!
 //! ## Why `wry::WebViewBuilder` instead of hand-writing a `WKWebView`
 //!
-//! A raw `WKWebView` loaded via `loadFileURL` would run under a `file://`
-//! origin, which is a *different* WebKit storage origin than the Main
-//! Window's `tauri://localhost` — breaking the "same settings/localStorage
-//! model" requirement at the storage layer, before IPC even enters into it.
-//! `wry::WebViewBuilder::with_custom_protocol` registers a `WKURLSchemeHandler`
-//! for the same `"tauri"` scheme Tauri's own webviews use on macOS (see
-//! `tauri-2.11.5/src/webview/mod.rs`'s `is_local_url`, which only ever checks
-//! `url.scheme() == "tauri"` on this platform), and this module points the
-//! Popover's initial URL at `tauri://localhost/popover.html` — the same
-//! `scheme://host` Tauri's Main Window uses — sharing the same default
-//! `WKWebsiteDataStore` (neither webview asks for a non-persistent or
-//! identified store), and therefore, expected to share `localStorage` under
-//! that shared origin. This is the load-bearing assumption of the whole
-//! design and is called out as unverified in docs/desktop/mac-popover.md —
-//! it could not be checked against a real multi-webview macOS process in this
-//! environment.
+//! Wry serves Popover assets under the application's `tauri` scheme. Provider and display settings come from the Main Window through the native bridge, so their synchronization works across development and packaged origins.
 //!
 //! Reusing `wry` this way is not a second, competing WebKit wrapper: it is
 //! the same crate `tauri-runtime-wry` already depends on to build the Main
@@ -102,11 +87,7 @@ use crate::windows::{
     POPOVER_MIN_HEIGHT, POPOVER_SCREEN_MARGIN, POPOVER_WIDTH,
 };
 
-/// The custom URL scheme the Popover's webview is served over. Deliberately
-/// the same scheme name Tauri's own windows use on macOS
-/// (`tauri-2.11.5/src/webview/mod.rs`'s `is_local_url`), so the Popover's
-/// `tauri://localhost` origin matches the Main Window's — see the module
-/// doc comment for why that equality is load-bearing.
+/// The custom URL scheme used to serve the Popover assets.
 const POPOVER_SCHEME: &str = "tauri";
 
 /// Minimal `window.__TAURI__` shim covering exactly the surface
@@ -492,6 +473,10 @@ fn handle_ipc(app: &tauri::AppHandle, body: &str) {
     };
 
     match request.cmd.as_str() {
+        "get_app_settings" => {
+            let settings = APP_SETTINGS.lock().expect("app settings lock").clone();
+            resolve(request.id, Ok(settings));
+        }
         "open_main_window" => {
             let _ = crate::commands::open_main_window(app.clone());
             resolve(request.id, Ok(JsonValue::Null));
@@ -685,19 +670,17 @@ fn dispatch_event(name: &str, payload_json: &str) {
     });
 }
 
-/// Subscribes to the Tauri app events the Popover's frontend listens for
-/// (`settings-changed`, `theme-changed`, `provider-updated`,
-/// `provider-refresh-started`, `provider-refresh-failed`), forwarding each
-/// to the page via `dispatch_event`. Called once from `install`, after
-/// `APP_HANDLE` is stashed.
-fn install_event_forwarding(app: &tauri::AppHandle) {
-    let settings_app = app.clone();
-    app.listen("settings-changed", move |event| {
-        let payload = event.payload().to_string();
-        let _ =
-            settings_app.run_on_main_thread(move || dispatch_event("settings-changed", &payload));
-    });
+static APP_SETTINGS: Mutex<JsonValue> = Mutex::new(JsonValue::Null);
 
+pub(crate) fn publish_app_settings(app: &tauri::AppHandle, settings: JsonValue) {
+    let _ = app.run_on_main_thread(move || {
+        *APP_SETTINGS.lock().expect("app settings lock") = settings.clone();
+        dispatch_event("settings-changed", &settings.to_string());
+    });
+}
+
+/// Forwards theme and provider updates to the Popover's webview.
+fn install_event_forwarding(app: &tauri::AppHandle) {
     let theme_app = app.clone();
     app.listen("theme-changed", move |event| {
         let payload = event.payload().to_string();

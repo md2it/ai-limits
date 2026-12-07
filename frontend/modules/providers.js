@@ -92,10 +92,7 @@ export function initProviders(elements, { surface = "main" } = {}) {
   });
 }
 
-// The frontend remains the owner of saved settings, while the application
-// process owns periodic wakeups so refresh continues reliably with every
-// window hidden. Re-sending an unchanged configuration is harmless and lets
-// either surface initialize the single scheduler.
+// The frontend remains the owner of saved settings. The Main Window supplies them to the shared scheduler, which keeps running when both surfaces are hidden.
 export function syncBackgroundRefreshSchedule() {
   const invoke = window.__TAURI__?.core?.invoke;
   if (!invoke) {
@@ -518,7 +515,7 @@ export async function refreshProvidersFromSharedCache() {
 
   for (const [index, providerId] of enabledProviders.entries()) {
     const snapshot = cachedSnapshots[index];
-    if (!snapshot || !acceptCursorEpoch(snapshot)) {
+    if (!isProviderEnabled(providerId) || !snapshot || !acceptCursorEpoch(snapshot)) {
       continue;
     }
 
@@ -621,20 +618,23 @@ export async function refreshEnabledProviders({ initial = false } = {}) {
     const cachedSnapshots = await Promise.all(enabledProviders.map(loadCachedProviderLimits));
     const providersNeedingCollection = [];
 
-    providerList.replaceChildren(
-      ...enabledProviders.map((providerId, index) => {
-        const snapshot = cachedSnapshots[index];
-        if (!snapshot || !acceptCursorEpoch(snapshot)) {
-          providersNeedingCollection.push(providerId);
-          return mountProviderBlock(createEmptyProvider(providerId));
-        }
+    for (const [index, providerId] of enabledProviders.entries()) {
+      if (!isProviderEnabled(providerId) || getProviderBlock(providerId)) {
+        continue;
+      }
 
-        snapshot.pending = false;
-        cacheProviderData(snapshot);
-        recordProviderUpdateNow(providerId, snapshot.collectedAt);
-        return mountProviderBlock(snapshot);
-      }),
-    );
+      const snapshot = cachedSnapshots[index];
+      if (!snapshot || !acceptCursorEpoch(snapshot)) {
+        providersNeedingCollection.push(providerId);
+        insertProviderBlockInOrder(mountProviderBlock(createEmptyProvider(providerId)), providerId);
+        continue;
+      }
+
+      snapshot.pending = false;
+      cacheProviderData(snapshot);
+      recordProviderUpdateNow(providerId, snapshot.collectedAt);
+      insertProviderBlockInOrder(mountProviderBlock(snapshot), providerId);
+    }
     scheduleSectionSlotAlignment();
 
     for (const providerId of providersNeedingCollection) {

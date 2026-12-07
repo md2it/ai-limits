@@ -83,6 +83,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_version,
+            commands::publish_app_settings,
             commands::get_single_provider_limits,
             commands::get_cached_provider_limits,
             commands::configure_background_refresh,

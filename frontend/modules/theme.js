@@ -69,9 +69,7 @@ export function setManualTheme(isDark) {
 }
 
 // Notifies other open windows in this app process (currently the Popover) of
-// a manual theme change, mirroring settings.js's emitSettingsChanged. Only
-// under Tauri: a plain browser context has no cross-window IPC and no other
-// window to receive it.
+// a manual theme change under Tauri.
 function emitThemeChanged() {
   const emit = window.__TAURI__?.event?.emit;
   if (!emit) {

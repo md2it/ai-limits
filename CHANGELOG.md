@@ -7,6 +7,7 @@ Format: each version groups its entries under plain-text labels, in this order w
 ## Unreleased
 
 Fixed:
+- Menu Bar Popover cards now follow the provider switches in Settings
 - Cursor now selects sign-in credentials automatically without IDE/CLI buttons in Settings
 - Cursor sign-in problems show recovery instructions in both Overview and Menu Bar Popover after automatic recovery fails
 - Restore the compact Menu Bar Popover on left click in macOS 27

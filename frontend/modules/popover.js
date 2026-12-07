@@ -6,8 +6,8 @@
 // its own, separate Tauri WebviewWindow. There is no DOM to relocate here:
 // this module mounts and drives its own real provider cards through the same
 // providers.js pipeline the Main Window uses (frontend/modules/main.js),
-// against the real `get_single_provider_limits` Tauri command and the real
-// settings/localStorage model. See docs/desktop/mac-popover.md.
+// using the application’s provider commands and the Main Window’s settings.
+// See docs/spec/desktop/mac-popover.md.
 //
 // Loading this file directly in a browser is expected to work structurally:
 // `window.__TAURI__` will be undefined, so providers.js's real IPC path
@@ -15,7 +15,7 @@
 // the Main Window would show under the same condition.
 import { SETTINGS_CHANGED_EVENT, THEME_CHANGED_EVENT } from "./constants.js";
 import { initTheme, applyAppTheme, reloadAppTheme } from "./theme.js";
-import { initSettings, reloadAppSettings } from "./settings.js";
+import { initSettings, applySharedSettings } from "./settings.js";
 import {
   initProviders,
   initProviderIntervals,
@@ -24,7 +24,8 @@ import {
   refreshProvidersFromSharedCache,
   refreshProviderSectionsFromCache,
   applySharedUpdateFrequency,
-  syncBackgroundRefreshSchedule,
+  removeDisabledProviderBlocks,
+  restoreNewlyEnabledProviders,
 } from "./providers.js";
 import {
   buildPopoverHeaderHtml,
@@ -72,7 +73,7 @@ const headerHandlers = {
     window.__openMainApplication?.();
   },
   onUpdateAll() {
-    refreshEnabledProviders();
+    if (hasSharedSettings || !tauriInvoke()) refreshEnabledProviders();
   },
   onInfo() {
     window.__openMainWindowHelp?.();
@@ -82,17 +83,6 @@ const headerHandlers = {
   },
 };
 
-// The Popover has no Settings UI of its own (see Roles in
-// docs/desktop/mac-popover.md), so there are no setting input elements to
-// hand to initSettings/initTheme here — it only needs to read the same
-// localStorage-backed state the Main Window writes to. Passing an empty
-// object for `inputs` is safe: settings.js only dereferences it from
-// syncSettingsInputs/handleSettingsChange/handleDisplaySettingsChange, none
-// of which this window calls (there's nothing here for the user to change
-// locally). For the same reason no onChanged/onDisplayChanged callbacks are
-// passed: they only fire for a change made *within* this window, which
-// cannot happen. The cross-window signals are the Tauri event listeners
-// further down.
 initTheme(null);
 initSettings({});
 initProviders({ providerList, statusLine }, { surface: "popover" });
@@ -103,28 +93,24 @@ headerMount.innerHTML = buildPopoverHeaderHtml();
 attachPopoverHeaderHandlers(popoverRoot, headerHandlers);
 observePopoverScroll(popoverRoot);
 
-// Cross-window settings sync (Main Window -> Popover; see
-// docs/desktop/mac-popover.md — "Display settings apply synchronously"
-// under Intent). settings.js emits SETTINGS_CHANGED_EVENT after any settings
-// save, in *any* window running under Tauri; this window is the only listener
-// today (the Popover has no settings UI to originate the event itself). Each
-// Tauri webview window is its own JS context with its own copy of
-// settings.js's module-scoped `appSettings`, so localStorage alone does not
-// make an already-open Popover notice a Main Window change — reloadAppSettings()
-// re-reads it here first, then the already-mounted card sections (which
-// providers.js itself filters down to enabled providers) are refreshed from
-// that freshly-loaded state.
-//
-// Both a provider-visibility change and a display-toggle change are cheap
-// and idempotent to redo, so this handler does not need to branch on
-// `kind` — it simply keeps both in sync unconditionally on every event.
+let hasSharedSettings = false;
+
+function syncAppSettings(settings) {
+  const newlyEnabled = applySharedSettings(settings);
+  if (!hasSharedSettings) {
+    hasSharedSettings = true;
+    refreshEnabledProviders({ initial: true });
+    return;
+  }
+
+  removeDisabledProviderBlocks();
+  restoreNewlyEnabledProviders(newlyEnabled);
+  refreshProviderSectionsFromCache();
+  applySharedUpdateFrequency();
+}
+
 if (window.__TAURI__?.event?.listen) {
-  window.__TAURI__.event.listen(SETTINGS_CHANGED_EVENT, () => {
-    reloadAppSettings();
-    refreshProviderSectionsFromCache();
-    applySharedUpdateFrequency();
-    syncBackgroundRefreshSchedule();
-  });
+  window.__TAURI__.event.listen(SETTINGS_CHANGED_EVENT, ({ payload }) => syncAppSettings(payload));
 
   // Same mechanism for the manual "Dark theme" toggle, which lives in
   // theme.js's own storage key and module rather than in settings.js.
@@ -207,6 +193,15 @@ listenForSystemThemeMeterRefresh();
 
 initProviderIntervals();
 applyAppTheme();
-syncBackgroundRefreshSchedule();
-window.__refreshProvidersFromSharedCache = () => refreshProvidersFromSharedCache();
-refreshEnabledProviders({ initial: true });
+window.__refreshProvidersFromSharedCache = () => {
+  if (hasSharedSettings) return refreshProvidersFromSharedCache();
+};
+
+const invoke = tauriInvoke();
+if (invoke) {
+  invoke("get_app_settings").then((settings) => {
+    if (settings && !hasSharedSettings) syncAppSettings(settings);
+  }).catch((error) => console.error("Could not load app settings", error));
+} else {
+  refreshEnabledProviders({ initial: true });
+}
