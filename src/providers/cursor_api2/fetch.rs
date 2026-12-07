@@ -171,9 +171,9 @@ fn post(
         Ok(body) => Ok(Ok(body)),
         Err(
             error @ (Failure::Unauthorized
+            | Failure::AccountChanged
             | Failure::SignedOut
             | Failure::Missing
-            | Failure::Choice
             | Failure::Forbidden
             | Failure::Protected),
         ) => Err(error),

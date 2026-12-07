@@ -50,7 +50,6 @@ const cursorFunctions = [
   functionSource("async function refreshSingleProvider(", "export async function refreshEnabledProviders("),
 ].join("\n");
 for (const secondEpoch of [2, 1]) {
-  let click;
   let releaseOld;
   let joined;
   let requests = 0;
@@ -60,14 +59,12 @@ for (const secondEpoch of [2, 1]) {
   const joinObserved = new Promise((resolve) => { joined = resolve; });
   const cache = new Map();
   const rendered = [];
-  const button = { dataset: { cursorSource: "ide" }, addEventListener: (_, handler) => { click = handler; } };
   const noop = () => {};
   const context = vm.createContext({
-    cursorEpoch: 1, cursorSourceRefreshPending: false,
+    cursorEpoch: 2,
     providerRefreshInFlight: new Set(), providerRemoteRefreshInFlight: new Set(["cursor"]),
-    providerDataCache: cache, document: { querySelectorAll: () => [button] },
+    providerDataCache: cache, document: { querySelectorAll: () => [] },
     window: { __TAURI__: { core: { invoke: async (command) => {
-      if (command === "select_cursor_credential_source") return 2;
       assert.equal(command, "get_single_provider_limits");
       requests += 1;
       assert.ok(requests <= 2, "Stale replies must not cause an unbounded refresh loop");
@@ -87,16 +84,44 @@ for (const secondEpoch of [2, 1]) {
   vm.runInContext(cursorFunctions, context);
   context.initProviders({ providerList: {}, statusLine: {} });
   assert.equal(context.providerRefreshInFlight.has("cursor"), false, "Old request belongs to another surface");
-  const selecting = click();
+  const selecting = context.refreshSingleProvider("cursor");
   await joinObserved;
   assert.equal(requests, 1);
   oldInFlight = false; // The backend removes its coordinator entry before notifying joined callers.
   releaseOld({ id: "cursor", cursorEpoch: 1, limits: ["old account values"] });
   await selecting;
-  assert.equal(requests, 2, "Settings selection must automatically request the new generation");
+  assert.equal(requests, 2, "An obsolete response must automatically request the new generation");
   assert.equal(freshCollections, 1);
   assert.ok(rendered.every((values) => !values.includes("old account values")));
   if (secondEpoch === 2) assert.deepEqual(cache.get("cursor").limits, ["new limits"]);
   else assert.equal(cache.has("cursor"), false, "A second stale reply must be discarded without another retry");
 }
 console.log("Checked Cursor cross-window joined-refresh recovery and bounded stale retry.");
+
+// Verify the actual card markup in both surfaces without provider secrets or a WebView.
+const renderingSource = readFileSync(join(modulesRoot, "provider-rendering.js"), "utf8");
+const renderingFunction = (start, end) => renderingSource.slice(renderingSource.indexOf(start), renderingSource.indexOf(end, renderingSource.indexOf(start)));
+const renderingContext = vm.createContext({ escapeHtml: (text) => String(text), formatTimestampForDisplay: () => "" });
+vm.runInContext([
+  renderingFunction("function cliAuthorizationCopy(", "// \"Fix access\""),
+  renderingFunction("function buildCliAuthorizationHtml(", "// The \"Retry\""),
+  renderingFunction("function buildNoFreshDataHtml(", "function buildLimitRowsHtml("),
+  renderingFunction("function buildLimitRowsHtml(", "// CSP forbids"),
+].join("\n"), renderingContext);
+for (const surface of ["main", "popover"]) {
+  for (const message of ["Sign in to Cursor, then retry.", "Cursor session could not be renewed. Sign in to Cursor, then retry."]) {
+    const html = renderingContext.buildLimitRowsHtml({ id: "cursor", limits: [], errorMessage: message }, surface);
+    assert.ok(html.includes("cursor agent login"), `${surface} must show the Cursor recovery command`);
+    assert.ok(!html.includes("Settings") && !html.includes("Cursor IDE"));
+  }
+  for (const message of ["Could not update Cursor. Try again.", "Could not read Cursor sign-in information.", "Cursor sign-in information is not recognized.", "This Cursor account cannot access usage data."]) {
+    const html = renderingContext.buildLimitRowsHtml({ id: "cursor", limits: [], errorMessage: message }, surface);
+    assert.ok(!html.includes("cursor agent login"), `${surface} must not misclassify non-auth failures`);
+  }
+  for (const [provider, command] of [["codex", "codex login"], ["claude", "claude login"]]) {
+    const html = renderingContext.buildLimitRowsHtml({ id: provider, limits: [], authorizationRequired: provider }, surface);
+    assert.ok(html.includes(command) && html.includes(`data-provider-cli-login="${provider}"`));
+  }
+}
+assert.ok(!readFileSync(join(projectRoot, "frontend", "index.html"), "utf8").includes("data-cursor-source"));
+console.log("Checked authorization guidance on Main Window and Popover, and removal of manual source selection.");

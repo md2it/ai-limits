@@ -24,19 +24,6 @@ fn state() -> &'static Mutex<State> {
 pub fn cache_epoch() -> u64 {
     EPOCH.load(Ordering::SeqCst)
 }
-pub fn select_source(source: &str) -> Result<(), &'static str> {
-    select_source_with(source, || ())
-}
-pub fn select_source_with<R>(source: &str, changed: impl FnOnce() -> R) -> Result<R, &'static str> {
-    let source = CredentialSource::parse(source)?;
-    let mut state = state().lock().map_err(|_| "Cursor session is busy")?;
-    *state = State {
-        chosen: Some(source),
-        ..State::default()
-    };
-    EPOCH.fetch_add(1, Ordering::SeqCst);
-    Ok(changed())
-}
 pub fn retain_snapshot(message: &str) -> bool {
     message == Failure::Transient.message()
         || message == Failure::Unreadable.message()
@@ -47,53 +34,33 @@ pub fn retain_snapshot(message: &str) -> bool {
 #[derive(Default)]
 struct State {
     current: Option<Credential>,
-    chosen: Option<CredentialSource>,
     cooldown: i64,
     rejected: Option<String>,
-    needs_choice: bool,
 }
 
 impl State {
     fn discover(&mut self, store: &mut impl Store) -> Result<(), Failure> {
-        if self.needs_choice {
-            return Err(Failure::Choice);
-        }
-        let ide = store.read(CredentialSource::Ide);
+        // Prefer CLI; an unreadable store must not hide a usable alternative.
         let cli = store.read(CredentialSource::Cli);
-        let selected = if let Some(source) = self
-            .chosen
-            .or_else(|| self.current.as_ref().map(|c| c.source))
-        {
-            let (selected, alternate) = if source == CredentialSource::Ide {
-                (ide, cli)
-            } else {
-                (cli, ide)
-            };
-            match selected {
-                Ok(c) => Ok(c),
-                Err(error @ (Failure::Missing | Failure::Protected)) => {
-                    match (self.current.as_ref(), alternate) {
-                        (Some(current), Ok(other))
-                            if current.same_account(&other) && self.chosen.is_none() =>
-                        {
-                            Ok(other)
-                        }
-                        _ => Err(error),
-                    }
+        let ide = store.read(CredentialSource::Ide);
+        let selected = match (cli, ide) {
+            (Ok(cli), Ok(ide)) if self.rejected.as_ref() == Some(&cli.access) => {
+                if cli.same_account(&ide) && self.rejected.as_ref() != Some(&ide.access) {
+                    Ok(ide)
+                } else {
+                    Err(Failure::SignedOut)
                 }
-                Err(e) => Err(e),
             }
-        } else {
-            match (ide, cli) {
-                (Ok(ide), Ok(cli)) if !ide.same_account(&cli) => Err(Failure::Choice),
-                (Ok(ide), _) => Ok(ide),
-                (
-                    Err(Failure::Missing | Failure::SqliteUnavailable | Failure::Protected),
-                    Ok(cli),
-                ) => Ok(cli),
-                (Err(a), Err(b)) => Err(if a == Failure::Missing { b } else { a }),
-                (Err(e), Ok(_)) => Err(e),
-            }
+            (Ok(cli), _) => Ok(cli),
+            (Err(_), Ok(ide)) => Ok(ide),
+            (Err(cli), Err(ide)) => Err(match (cli, ide) {
+                (Failure::Unreadable, _) | (_, Failure::Unreadable) => Failure::Unreadable,
+                (Failure::Malformed, _) | (_, Failure::Malformed) => Failure::Malformed,
+                (Failure::SqliteUnavailable, _) | (_, Failure::SqliteUnavailable) => {
+                    Failure::SqliteUnavailable
+                }
+                _ => Failure::Missing,
+            }),
         };
         let selected = match selected {
             Ok(c) => c,
@@ -105,19 +72,6 @@ impl State {
             }
         };
         if self.rejected.as_ref() == Some(&selected.access) {
-            if self.chosen.is_none() {
-                let alternate_source = if selected.source == CredentialSource::Ide {
-                    CredentialSource::Cli
-                } else {
-                    CredentialSource::Ide
-                };
-                if let Ok(alternate) = store.read(alternate_source) {
-                    if selected.same_account(&alternate) {
-                        self.current = Some(alternate);
-                        return Ok(());
-                    }
-                }
-            }
             return Err(Failure::SignedOut);
         }
         if let Some(current) = &self.current {
@@ -126,23 +80,19 @@ impl State {
             }
             if !current.same_account(&selected) {
                 self.current = None;
-                self.needs_choice = true;
                 self.cooldown = 0;
                 self.rejected = None;
                 EPOCH.fetch_add(1, Ordering::SeqCst);
-                return Err(Failure::Choice);
-            }
-            // Cursor may still store the old token while this process owns a newer session.
-            if current
+            } else if current
                 .expires
                 .zip(selected.expires)
                 .is_some_and(|(a, b)| a >= b)
             {
+                // Do not replace a recovered session with an older vendor-store token.
                 return Ok(());
             }
         }
         self.current = Some(selected);
-        self.rejected = None;
         Ok(())
     }
     fn reject(&mut self) {
@@ -164,6 +114,7 @@ pub(super) fn with_session<R>(
         store: &mut store,
         refreshed: false,
         reloaded: false,
+        alternate_tried: false,
         now: chrono::Utc::now().timestamp(),
     };
     let result = session.begin().and_then(|()| {
@@ -183,6 +134,7 @@ pub(super) struct Session<'a, T, S> {
     store: &'a mut S,
     refreshed: bool,
     reloaded: bool,
+    alternate_tried: bool,
     now: i64,
 }
 
@@ -192,10 +144,15 @@ impl<T: Transport, S: Store> Session<'_, T, S> {
         if self.state.cooldown > self.now {
             return Err(Failure::Transient);
         }
-        let current = self.state.current.as_ref().ok_or(Failure::Missing)?;
+        let current = self.state.current.as_ref().ok_or(Failure::Missing)?.clone();
         if current.expires.is_some_and(|exp| exp <= self.now + 300) && current.refresh.is_some() {
             let valid = current.expires.is_some_and(|exp| exp > self.now);
             if let Err(e) = self.refresh() {
+                if matches!(e, Failure::SignedOut | Failure::Unauthorized)
+                    && self.try_alternate(&current)
+                {
+                    return Ok(());
+                }
                 if !valid || e != Failure::Transient {
                     return Err(e);
                 }
@@ -212,8 +169,7 @@ impl<T: Transport, S: Store> Session<'_, T, S> {
             }
             Ok(_) => {
                 self.state.reject();
-                self.state.needs_choice = true;
-                Err(Failure::Choice)
+                Err(Failure::AccountChanged)
             }
             Err(Failure::Missing) => {
                 self.state.reject();
@@ -250,7 +206,41 @@ impl<T: Transport, S: Store> Session<'_, T, S> {
             .saturating_add(seconds.unwrap_or(60).max(60).min(i64::MAX as u64) as i64);
     }
 
+    fn try_alternate(&mut self, credential: &Credential) -> bool {
+        if self.alternate_tried {
+            return false;
+        }
+        self.alternate_tried = true;
+        let source = if credential.source == CredentialSource::Cli {
+            CredentialSource::Ide
+        } else {
+            CredentialSource::Cli
+        };
+        if let Ok(alternate) = self.store.read(source) {
+            if credential.same_account(&alternate)
+                && alternate.access != credential.access
+                && self.state.rejected.as_ref() != Some(&alternate.access)
+            {
+                self.state.rejected = Some(credential.access.clone());
+                self.state.current = Some(alternate);
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn post(&mut self, method: &str, body: &str) -> Result<String, Failure> {
+        let credential = self.state.current.as_ref().ok_or(Failure::Missing)?.clone();
+        match self.post_current(method, body) {
+            Err(Failure::SignedOut | Failure::Unauthorized) if self.try_alternate(&credential) => {
+                // Reuse the collection's refresh budget; never recurse between stores.
+                self.post_current(method, body)
+            }
+            result => result,
+        }
+    }
+
+    fn post_current(&mut self, method: &str, body: &str) -> Result<String, Failure> {
         let response = self.send(method, body)?;
         match classify(&response) {
             Ok(_) => return Ok(response.body),
@@ -259,9 +249,19 @@ impl<T: Transport, S: Store> Session<'_, T, S> {
         }
         if !self.reloaded {
             self.reloaded = true;
-            let old = self.state.current.as_ref().map(|c| c.access.clone());
+            let old = self
+                .state
+                .current
+                .as_ref()
+                .cloned()
+                .ok_or(Failure::Missing)?;
             self.state.discover(self.store)?;
-            if old != self.state.current.as_ref().map(|c| c.access.clone()) {
+            let current = self.state.current.as_ref().ok_or(Failure::Missing)?;
+            if old.access != current.access && !old.same_account(current) {
+                // Earlier dashboard responses belong to the previous account; discard the whole collection.
+                return Err(Failure::AccountChanged);
+            }
+            if old.access != current.access {
                 let response = self.send(method, body)?;
                 match classify(&response) {
                     Ok(_) => return Ok(response.body),
@@ -302,6 +302,13 @@ impl<T: Transport, S: Store> Session<'_, T, S> {
             self.cooldown(response.retry_after);
             return Err(Failure::Transient);
         }
+        if response.status == 401 {
+            self.state.reject();
+            return Err(Failure::SignedOut);
+        }
+        if response.status == 403 {
+            return Err(Failure::Forbidden);
+        }
         let value: Value = serde_json::from_str(&response.body).map_err(|_| {
             self.cooldown(None);
             Failure::Transient
@@ -309,22 +316,6 @@ impl<T: Transport, S: Store> Session<'_, T, S> {
         if (200..300).contains(&response.status)
             && value.get("shouldLogout").and_then(Value::as_bool) == Some(true)
         {
-            if self.state.chosen.is_none() {
-                let alternate_source = if credential.source == CredentialSource::Ide {
-                    CredentialSource::Cli
-                } else {
-                    CredentialSource::Ide
-                };
-                if let Ok(alternate) = self.store.read(alternate_source) {
-                    if credential.same_account(&alternate)
-                        && alternate.expires.is_none_or(|expires| expires > self.now)
-                    {
-                        self.state.rejected = Some(credential.access);
-                        self.state.current = Some(alternate);
-                        return Ok(());
-                    }
-                }
-            }
             self.state.reject();
             return Err(Failure::SignedOut);
         }
@@ -348,15 +339,13 @@ impl<T: Transport, S: Store> Session<'_, T, S> {
         let updated = Credential::new(credential.source, access.into(), Some(refresh.into()))?;
         if !credential.same_account(&updated) {
             self.state.reject();
-            self.state.needs_choice = true;
-            return Err(Failure::Choice);
+            return Err(Failure::AccountChanged);
         }
         // Re-read before adoption so an external account switch cannot attach the old response to a new account.
         let latest = self.store.read(credential.source)?;
         if !credential.same_account(&latest) {
             self.state.reject();
-            self.state.needs_choice = true;
-            return Err(Failure::Choice);
+            return Err(Failure::AccountChanged);
         }
         self.state.current = Some(updated);
         Ok(())
@@ -436,6 +425,7 @@ mod tests {
             transport,
             refreshed: false,
             reloaded: false,
+            alternate_tried: false,
             now: 1000,
         };
         session.begin()?;
@@ -620,7 +610,7 @@ mod tests {
         assert!(state.current.is_some());
     }
     #[test]
-    fn account_change_stays_blocked_until_explicit_choice() {
+    fn account_change_automatically_invalidates_old_values() {
         let mut state = State {
             current: Some(credential(9999)),
             ..State::default()
@@ -630,18 +620,14 @@ mod tests {
         let mut store = FakeStore {
             credential: changed,
         };
-        assert_eq!(state.discover(&mut store), Err(Failure::Choice));
-        assert!(state.current.is_none());
-        assert_eq!(state.discover(&mut store), Err(Failure::Choice));
-        state = State {
-            chosen: Some(CredentialSource::Ide),
-            ..State::default()
-        };
+        let before = cache_epoch();
         state.discover(&mut store).unwrap();
+        assert!(cache_epoch() > before);
         assert_eq!(
             state.current.as_ref().unwrap().subject.as_deref(),
             Some("other")
         );
+        state.discover(&mut store).unwrap();
     }
     struct DualStore {
         ide: Credential,
@@ -657,11 +643,11 @@ mod tests {
         }
     }
     #[test]
-    fn terminal_ide_session_falls_back_once_to_same_account_cli() {
-        let mut cli = credential(9999);
+    fn terminal_cli_session_falls_back_once_to_same_account_ide() {
+        let mut cli = credential(900);
         cli.source = CredentialSource::Cli;
         let mut store = DualStore {
-            ide: credential(900),
+            ide: credential(9999),
             cli,
         };
         let mut state = State::default();
@@ -678,60 +664,46 @@ mod tests {
             transport: &mut transport,
             refreshed: false,
             reloaded: false,
+            alternate_tried: false,
             now: 1000,
         };
         session.begin().unwrap();
         session.post("GetPlanInfo", "{}").unwrap();
         session.finish().unwrap();
         assert!(session.refreshed);
-        assert!(session.state.current.as_ref().unwrap().source == CredentialSource::Cli);
+        assert!(session.state.current.as_ref().unwrap().source == CredentialSource::Ide);
         assert_eq!(transport.calls, ["oauth/token", "GetPlanInfo"]);
     }
     #[test]
-    fn fallback_does_not_override_explicit_source_or_other_account() {
-        for explicit in [false, true] {
-            let mut cli = credential(9999);
-            cli.source = CredentialSource::Cli;
-            if !explicit {
-                cli.subject = Some("different".into());
-            }
-            let mut store = DualStore {
-                ide: credential(900),
-                cli,
-            };
-            let mut state = State {
-                chosen: explicit.then_some(CredentialSource::Ide),
-                ..State::default()
-            };
-            let mut transport = FakeTransport {
-                responses: VecDeque::from([response(200, json!({"shouldLogout":true}))]),
-                calls: vec![],
-            };
-            let mut session = Session {
-                state: &mut state,
-                store: &mut store,
-                transport: &mut transport,
-                refreshed: false,
-                reloaded: false,
-                now: 1000,
-            };
-            assert_eq!(
-                session.begin(),
-                Err(if explicit {
-                    Failure::SignedOut
-                } else {
-                    Failure::Choice
-                })
-            );
-            assert_eq!(transport.calls.len(), usize::from(explicit));
-        }
+    fn rejected_cli_never_falls_back_to_another_account() {
+        let mut cli = credential(900);
+        cli.source = CredentialSource::Cli;
+        let mut ide = credential(9999);
+        ide.subject = Some("different".into());
+        let mut store = DualStore { ide, cli };
+        let mut state = State::default();
+        let mut transport = FakeTransport {
+            responses: VecDeque::from([response(200, json!({"shouldLogout":true}))]),
+            calls: vec![],
+        };
+        let mut session = Session {
+            state: &mut state,
+            store: &mut store,
+            transport: &mut transport,
+            refreshed: false,
+            reloaded: false,
+            alternate_tried: false,
+            now: 1000,
+        };
+        assert_eq!(session.begin(), Err(Failure::SignedOut));
+        assert_eq!(transport.calls, ["oauth/token"]);
     }
     #[test]
     fn transient_refresh_does_not_fallback_or_sign_out() {
-        let mut cli = credential(9999);
+        let mut cli = credential(1100);
         cli.source = CredentialSource::Cli;
         let mut store = DualStore {
-            ide: credential(1100),
+            ide: credential(9999),
             cli,
         };
         let mut state = State::default();
@@ -745,11 +717,12 @@ mod tests {
             transport: &mut transport,
             refreshed: false,
             reloaded: false,
+            alternate_tried: false,
             now: 1000,
         };
         session.begin().unwrap();
         session.post("GetPlanInfo", "{}").unwrap();
-        assert!(session.state.current.as_ref().unwrap().source == CredentialSource::Ide);
+        assert!(session.state.current.as_ref().unwrap().source == CredentialSource::Cli);
         assert!(session.state.rejected.is_none());
     }
     #[test]
@@ -794,10 +767,11 @@ mod tests {
             })
         };
         ready.wait();
-        select_source_with("cli", || {
-            channels.lock().unwrap().push("new account selected")
-        })
-        .unwrap();
+        {
+            let _guard = state().lock().unwrap();
+            EPOCH.fetch_add(1, Ordering::SeqCst);
+            channels.lock().unwrap().push("new account selected");
+        }
         resume.wait();
         assert!(worker.join().unwrap().is_none());
         assert_eq!(*channels.lock().unwrap(), ["new account selected"]);
@@ -823,6 +797,7 @@ mod tests {
             transport: &mut transport,
             refreshed: false,
             reloaded: false,
+            alternate_tried: false,
             now: 1000,
         };
         session.begin().unwrap();
@@ -846,17 +821,109 @@ mod tests {
         let mut initial = State::default();
         initial.discover(&mut store).unwrap();
         assert!(initial.current.unwrap().source == CredentialSource::Cli);
-        let mut explicit = State {
-            chosen: Some(CredentialSource::Ide),
-            ..State::default()
+    }
+    #[test]
+    fn cli_read_failures_do_not_hide_working_ide_session() {
+        struct StoreWithFailedCli(Failure);
+        impl Store for StoreWithFailedCli {
+            fn read(&mut self, source: CredentialSource) -> Result<Credential, Failure> {
+                if source == CredentialSource::Cli {
+                    Err(self.0)
+                } else {
+                    Ok(credential(9999))
+                }
+            }
+        }
+        for failure in [Failure::Missing, Failure::Unreadable, Failure::Malformed] {
+            let mut state = State::default();
+            let mut store = StoreWithFailedCli(failure);
+            state.discover(&mut store).unwrap();
+            assert!(state.current.unwrap().source == CredentialSource::Ide);
+        }
+    }
+
+    #[test]
+    fn reactive_recovery_tries_alternate_once_after_refresh_is_exhausted() {
+        for alternate_status in [200, 401] {
+            let mut cli = credential(9999);
+            cli.source = CredentialSource::Cli;
+            let mut store = DualStore {
+                ide: credential(19999),
+                cli,
+            };
+            let mut state = State::default();
+            let mut transport = FakeTransport {
+                responses: VecDeque::from([
+                    response(401, json!({})),
+                    response(200, json!({"access_token":token(29999)})),
+                    response(401, json!({})),
+                    response(alternate_status, json!({})),
+                ]),
+                calls: vec![],
+            };
+            let mut session = Session {
+                state: &mut state,
+                store: &mut store,
+                transport: &mut transport,
+                refreshed: false,
+                reloaded: false,
+                alternate_tried: false,
+                now: 1000,
+            };
+            session.begin().unwrap();
+            let result = session.post("GetPlanInfo", "{}");
+            if alternate_status == 200 {
+                assert!(result.is_ok());
+            } else {
+                assert_eq!(result, Err(Failure::Unauthorized));
+            }
+            assert_eq!(
+                transport.calls,
+                ["GetPlanInfo", "oauth/token", "GetPlanInfo", "GetPlanInfo"]
+            );
+        }
+    }
+
+    #[test]
+    fn account_change_during_recovery_discards_the_entire_collection() {
+        struct SwitchingStore {
+            cli_reads: usize,
+        }
+        impl Store for SwitchingStore {
+            fn read(&mut self, source: CredentialSource) -> Result<Credential, Failure> {
+                if source == CredentialSource::Ide {
+                    return Err(Failure::Missing);
+                }
+                self.cli_reads += 1;
+                let mut c = credential(if self.cli_reads == 1 { 9999 } else { 19999 });
+                c.source = CredentialSource::Cli;
+                if self.cli_reads > 1 {
+                    c.subject = Some("different".into());
+                }
+                Ok(c)
+            }
+        }
+        let mut store = SwitchingStore { cli_reads: 0 };
+        let mut state = State::default();
+        let mut transport = FakeTransport {
+            responses: VecDeque::from([response(200, json!({})), response(401, json!({}))]),
+            calls: vec![],
         };
-        assert_eq!(explicit.discover(&mut store), Err(Failure::Protected));
-        store.0.subject = Some("another-account".into());
-        let mut existing = State {
-            current: Some(credential(9999)),
-            ..State::default()
+        let mut session = Session {
+            state: &mut state,
+            store: &mut store,
+            transport: &mut transport,
+            refreshed: false,
+            reloaded: false,
+            alternate_tried: false,
+            now: 1000,
         };
-        assert_eq!(existing.discover(&mut store), Err(Failure::Protected));
-        assert!(existing.current.is_none());
+        session.begin().unwrap();
+        session.post("GetPlanInfo", "{}").unwrap();
+        assert_eq!(
+            session.post("GetCurrentPeriodUsage", "{}"),
+            Err(Failure::AccountChanged)
+        );
+        assert_eq!(transport.calls, ["GetPlanInfo", "GetCurrentPeriodUsage"]);
     }
 }

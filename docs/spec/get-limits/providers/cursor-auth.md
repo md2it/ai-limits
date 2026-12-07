@@ -2,7 +2,7 @@
 
 ## Goal and boundary
 
-An active Cursor CLI sign-in is required. Install Cursor CLI and run `cursor agent login` in a terminal, then complete the browser sign-in. The CLI does not need to stay open. Cursor plan and usage collection uses authenticated `DashboardService` methods on `api2.cursor.sh`. Routine access-token expiry is recovered inside the backend collection without a sign-in prompt or a failed provider event. API keys, browser cookies, model inference, and automatic browser login are excluded.
+Discover saved Cursor authorization automatically, preferring CLI credentials and using readable IDE credentials as a fallback. No credential-source or account choice is exposed to the user. If no usable authorization remains after bounded discovery and recovery, direct the user to run `cursor agent login` in a terminal and complete browser sign-in. The CLI does not need to stay open. Cursor plan and usage collection uses authenticated `DashboardService` methods on `api2.cursor.sh`. Routine access-token expiry is recovered inside the backend collection without a sign-in prompt or a failed provider event. API keys, browser cookies, model inference, and automatic browser login are excluded.
 
 This is the target contract. Implementation readiness and remaining verification are recorded in [cursor-options.md](cursor-options.md#verification-and-implementation-gap). Usage field mapping remains in [cursor-api2-usage.md](cursor-api2-usage.md).
 
@@ -19,13 +19,13 @@ Read only the access and refresh credentials from the standard Cursor installati
 
 Windows and Linux paths are verification targets, not proof of working platform support. WSL uses Linux paths and the WSL user context; it does not silently read a Windows user's session. Custom profiles and alternative Cursor distributions are outside automatic discovery.
 
-Use the system `sqlite3` executable directly, without a shell or an added library dependency, with `-readonly`, JSON output, a fixed query restricted to the two credential keys, and a short busy timeout. Open SQLite read-only without migrations or writes. If the utility is unavailable, explain that IDE credentials cannot be read and direct the user to Cursor CLI sign-in; the CLI JSON/Keychain source remains independent. Windows does not bundle this utility, so IDE fallback there requires it to be installed and available in PATH. Missing, locked, unreadable, and malformed stores are distinct fixed diagnostics. Never request broad filesystem access or run an arbitrary shell command to locate credentials.
+Use the system `sqlite3` executable directly, without a shell or an added library dependency, with `-readonly`, JSON output, a fixed query restricted to the two credential keys, and a short busy timeout. Open SQLite read-only without migrations or writes. If the utility is unavailable, IDE discovery is unavailable; CLI JSON/Keychain discovery remains independent. Do not report an authentication failure solely because an optional credential store cannot be read. Windows does not bundle this utility, so IDE fallback there requires it to be installed and available in PATH. Missing, locked, unreadable, and malformed stores are distinct fixed diagnostics. Never request broad filesystem access or run an arbitrary shell command to locate credentials.
 
-Protected IDE credential containers are unavailable for collection: never decrypt them, send them to API2, or treat them as account identity. Use the CLI session when the IDE store contains a protected container and no account has been pinned. The remaining source-selection rules apply only when the collector actually has two readable credentials. Inspect only the local identity needed to detect differing accounts. JWT `sub` and `exp` are routing and scheduling hints, not proof of authentication; server authorization remains authoritative. If both stores identify different accounts, require an explicit source choice rather than silently selecting one. If identity cannot be established safely, do not merge or fall back between stores.
+Protected IDE credential containers are unavailable for collection: never decrypt them, send them to API2, or treat them as account identity. An unavailable, unreadable, or malformed store must not prevent trying another supported store. Prefer readable CLI credentials on initial discovery; use readable IDE credentials when CLI credentials are unavailable. Do not repeatedly retry a deterministically missing or protected store.
 
-The manual source choice is IDE or CLI, uses the existing provider settings surface, and persists only for the application session; it never exposes credential contents. If the chosen source is unavailable, explain that condition rather than silently switching accounts.
+Inspect only the local identity needed for account continuity. JWT `sub` and `exp` are routing and scheduling hints, not proof of authentication; server authorization remains authoritative. Once an account is active, recovery may use another store only when the account matches. If identity cannot be established safely, do not merge or fall back between sessions.
 
-Pin the selected account for the application session. Re-reading the selected store may adopt a newer session for that same account. Automatic fallback to another store is allowed only when the account matches. An account change clears the old account's limits and in-memory credentials before any new result is shown. Credentials and internal account identity never enter provider output, frontend events, or logs.
+Re-reading the active store may adopt newer credentials. An account change between collections clears the old account's limits and in-memory credentials before adopting the new session; it does not request a manual account choice. An account change detected during a collection discards that result and retries later. Credentials and internal account identity never enter provider output, frontend events, or logs.
 
 ---
 
@@ -36,7 +36,8 @@ Pin the selected account for the application session. Re-reading the selected st
 3. Call `GetPlanInfo` as the access probe, followed by the documented dashboard sequence
 4. On HTTP 401 or a parsed Connect-RPC `unauthenticated` code, re-read the selected store once and retry the failed method if a newer same-account token exists
 5. Otherwise attempt one refresh exchange and retry the failed dashboard method once with the recovered session
-6. Share one recovery budget across the entire collection, including later methods and event pages; recovery cannot recurse or restart pagination indefinitely
+6. If authentication recovery is exhausted, try an available alternate credential for the same account at most once; do not retry credentials already rejected in this collection
+7. Share one recovery budget across the entire collection, including alternate credentials, later methods, and event pages; recovery cannot recurse or restart pagination indefinitely
 
 A missing refresh credential does not invalidate a still-accepted access token. If proactive refresh fails transiently while the access token is still valid, continue dashboard reads with that token and defer the next refresh until cooldown ends; only a final unsuccessful collection produces a failure state.
 
@@ -58,8 +59,9 @@ Share a single in-flight refresh for the same account across CLI/backend callers
 
 - A recovered expiry produces one successful collection and no intermediate `provider-refresh-failed`, sign-in prompt, browser opening, or error flash
 - A transient failure retains the last successful desktop snapshot and its original `data_as_of`; show a short nonblocking update-failure message and retry through the existing provider scheduler after cooldown
-- With no successful snapshot, show unavailable data with Retry; distinguish network failure, unreadable credentials, account choice, and sign-in required using fixed messages
-- Missing credentials or a confirmed terminal session rejection directs the user to run `cursor agent login`; opening a sign-in flow requires a user action
+- With no successful snapshot, show unavailable data; distinguish network failure, unreadable or malformed credentials, insufficient access, and sign-in required using fixed messages
+- Show a sign-in explanation and the `cursor agent login` recovery instruction in the Cursor card in both Overview and Popover only after all applicable supported credential stores and bounded authentication recovery fail with confirmed missing or rejected authorization
+- A network failure, an unreadable or malformed store, or a 403 does not by itself justify asking the user to sign in; do not open a browser or run login automatically
 - A 403 explains insufficient access without claiming that the user is signed out
 - Account change or confirmed sign-out hides the previous account's snapshot; retained values must never appear to belong to a different account
 - CLI collection remains bounded, returns a fixed diagnostic when recovery fails, and does not pretend that a desktop cached snapshot is a fresh API response
@@ -75,7 +77,8 @@ Automated checks use fake clocks, credential stores, and transport responses; th
 - Valid, near-expiry, expired, and malformed tokens; missing refresh credential; newer store token; older store token after successful in-memory refresh
 - Successful refresh, terminal rejection, empty token, invalid JSON, 401, 403, Connect-RPC error, timeout, 429 cooldown, and 5xx
 - One recovery budget across initial and later methods, shared concurrent refresh, cancellation, and account change while a refresh is in flight
-- Different IDE/CLI accounts require selection; same-account fallback never mixes data; sign-out removes the prior snapshot
+- CLI-first discovery, unreadable or protected store fallback, bounded same-account recovery fallback, automatic account changes, and sign-out never mix account data or retain the prior account snapshot
+- Overview and Popover show the same actionable sign-in explanation only after applicable automatic attempts fail; non-authentication errors do not request sign-in
 - Recovered expiry emits success only; transient failure preserves timestamps; retained data triggers no limit notification
 - No token, refresh payload, email, or account identifier reaches stdout, stderr, raw data, process arguments, environment variables, diagnostics, or frontend events
 

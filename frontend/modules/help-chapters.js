@@ -122,7 +122,7 @@ export const HELP_CHAPTERS = [
           </div>
           <div>
             <dt>Cursor</dt>
-            <dd>Sign in through Cursor CLI with <code>cursor agent login</code>, then refresh in AI Limits. Signing in to the Cursor desktop editor alone is not enough. If you previously selected IDE as the source, choose <strong>Use CLI</strong> in Settings.</dd>
+            <dd>Sign in through Cursor CLI with <code>cursor agent login</code>, then refresh in AI Limits. AI Limits automatically checks existing Cursor sign-in information before asking you to sign in again.</dd>
           </div>
         </dl>
         <p class="info-note">Try a manual refresh after fixing access.</p>

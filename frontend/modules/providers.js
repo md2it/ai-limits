@@ -41,7 +41,6 @@ const providerFlashRefreshing = new Set();
 const REMOTE_UPDATE_FLASH_MS = 1800;
 const providerDataCache = new Map();
 let cursorEpoch = 0;
-let cursorSourceRefreshPending = false;
 
 // IPC replies can arrive after a source-change event. Never render their old account values.
 function acceptCursorEpoch(provider) {
@@ -61,21 +60,6 @@ export function initProviders(elements, { surface = "main" } = {}) {
   statusLine = elements.statusLine;
   providerSurface = surface;
   initSectionSlotAlignment(providerList);
-
-  for (const button of document.querySelectorAll("[data-cursor-source]")) {
-    button.addEventListener("click", async () => {
-      const invoke = window.__TAURI__?.core?.invoke;
-      if (!invoke) return;
-      button.disabled = true;
-      try {
-        const epoch = await invoke("select_cursor_credential_source", { source: button.dataset.cursorSource });
-        acceptCursorEpoch({ id: "cursor", cursorEpoch: epoch });
-        if (providerRefreshInFlight.has("cursor")) cursorSourceRefreshPending = true;
-        else await refreshSingleProvider("cursor");
-      } catch { setErrorState("Could not select Cursor account. Try again."); }
-      finally { button.disabled = false; }
-    });
-  }
 
   // Backend-emitted (not by any frontend module): fires after every
   // successful actual collection, from whichever surface started it. Lets
@@ -341,9 +325,6 @@ export function applySharedUpdateFrequency() {
 }
 
 function attachSectionHandlers(block, providerId) {
-  for (const button of block.querySelectorAll("[data-cursor-settings]")) {
-    button.addEventListener("click", () => { window.__TAURI__?.core?.invoke?.("open_main_window_settings"); });
-  }
   attachRetryHandlers(block, providerId);
   attachHelpLinkHandlers(block);
   attachDataErrorsBlockHandlers(block);
@@ -609,8 +590,7 @@ async function refreshSingleProvider(providerId, { retryStaleCursor = true } = {
     providerRefreshInFlight.delete(providerId);
     updateRefreshVisual(providerId);
     scheduleSectionSlotAlignment();
-    if (providerId === "cursor" && (cursorSourceRefreshPending || staleCursorReply)) {
-      cursorSourceRefreshPending = false;
+    if (providerId === "cursor" && staleCursorReply) {
       // A joined operation may belong to an older account even when another window started it.
       // Its completion has released the coordinator key; retry once, never loop on stale replies.
       await refreshSingleProvider("cursor", { retryStaleCursor: false });

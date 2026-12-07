@@ -12,16 +12,6 @@ pub enum CredentialSource {
     Cli,
 }
 
-impl CredentialSource {
-    pub fn parse(value: &str) -> Result<Self, &'static str> {
-        match value {
-            "ide" => Ok(Self::Ide),
-            "cli" => Ok(Self::Cli),
-            _ => Err("Unsupported Cursor credential source"),
-        }
-    }
-}
-
 #[derive(Clone)]
 pub(super) struct Credential {
     pub source: CredentialSource,

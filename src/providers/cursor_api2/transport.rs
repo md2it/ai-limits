@@ -12,11 +12,11 @@ pub(super) enum Failure {
     SqliteUnavailable,
     Protected,
     Malformed,
-    Choice,
     SignedOut,
     Unauthorized,
     Forbidden,
     Transient,
+    AccountChanged,
 }
 
 impl Failure {
@@ -26,22 +26,25 @@ impl Failure {
             Self::SqliteUnavailable => {
                 "Install sqlite3 to read Cursor IDE sign-in information, or sign in to Cursor CLI."
             }
-            Self::Protected => "Cursor IDE protects its sign-in data. Run cursor agent login, then use CLI in Settings.",
+            Self::Protected => "Cursor sign-in data is protected and no usable session was found. Sign in to Cursor, then retry.",
             Self::Unreadable => "Could not read Cursor sign-in information.",
             Self::Malformed => "Cursor sign-in information is not recognized.",
-            Self::Choice => "Choose which Cursor account to use.",
             Self::Forbidden => "This Cursor account cannot access usage data.",
             Self::Unauthorized => {
                 "Cursor session could not be renewed. Sign in to Cursor, then retry."
             }
-            Self::Transient => "Could not update Cursor. Try again.",
+            Self::Transient | Self::AccountChanged => "Could not update Cursor. Try again.",
         }
     }
 
     pub fn invalidates_cache(self) -> bool {
         matches!(
             self,
-            Self::Missing | Self::SignedOut | Self::Choice | Self::Unauthorized | Self::Protected
+            Self::Missing
+                | Self::SignedOut
+                | Self::Unauthorized
+                | Self::Protected
+                | Self::AccountChanged
         )
     }
 }

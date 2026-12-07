@@ -2,7 +2,7 @@
 
 ## Source contract
 
-The app retrieves Cursor plan, limit, and usage data from authenticated `DashboardService` methods on `api2.cursor.sh`. An active Cursor CLI sign-in is required: install Cursor CLI and run `cursor agent login`. These calls collect account data and do not invoke models. The endpoint is internal and has no publicly documented stability guarantee.
+The app retrieves Cursor plan, limit, and usage data from authenticated `DashboardService` methods on `api2.cursor.sh`. Saved authorization is discovered automatically from CLI or readable IDE credentials. If sign-in is required, install Cursor CLI and run `cursor agent login`. These calls collect account data and do not invoke models. The endpoint is internal and has no publicly documented stability guarantee.
 
 Credential discovery, account continuity, background token refresh, platform validation, and recovery behavior are defined in [cursor-auth.md](cursor-auth.md). Routine token expiry is recovered before reporting a source failure. The implementation gap and verification evidence are recorded in [cursor-options.md](cursor-options.md#verification-and-implementation-gap).
 

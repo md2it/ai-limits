@@ -2,7 +2,7 @@
 
 ## Provider Method: `cursor_api2_usage`
 
-`cursor_api2_usage` is the only Cursor source. It reads plan, limit, and usage data from Cursor's internal dashboard backend `api2.cursor.sh` with an access token from an active Cursor CLI session. Credential discovery and recovery are specified in [cursor-auth.md](cursor-auth.md).
+`cursor_api2_usage` is the only Cursor source. It reads plan, limit, and usage data from Cursor's internal dashboard backend `api2.cursor.sh` with an access token from automatically discovered Cursor authorization. Credential discovery and recovery are specified in [cursor-auth.md](cursor-auth.md).
 
 Code layout (`src/providers/cursor_api2/`):
 

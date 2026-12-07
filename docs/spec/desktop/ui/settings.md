@@ -2,7 +2,7 @@
 
 ## Settings
 
-The Settings page, reached from the top nav, is grouped into provider visibility, display, and other sections. The desktop application always uses the CLI-first source chain; source priority is not a user setting.
+The Settings page, reached from the top nav, is grouped into provider visibility, display, and other sections. The desktop application always uses the CLI-first source chain; source priority is not a user setting. Cursor credential discovery and recovery are automatic under [Cursor session recovery](../../get-limits/providers/cursor-auth.md); Settings has no IDE/CLI source or account selector.
 
 The provider visibility section has toggles:
 

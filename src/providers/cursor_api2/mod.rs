@@ -23,7 +23,4 @@ pub fn collect_usage() -> io::Result<SourceData> {
     }
 }
 
-pub use session::{
-    cache_epoch, collection_epoch, publish_if_current, retain_snapshot, select_source,
-    select_source_with,
-};
+pub use session::{cache_epoch, collection_epoch, publish_if_current, retain_snapshot};

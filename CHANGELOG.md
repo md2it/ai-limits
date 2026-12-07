@@ -7,6 +7,8 @@ Format: each version groups its entries under plain-text labels, in this order w
 ## Unreleased
 
 Fixed:
+- Cursor now selects sign-in credentials automatically without IDE/CLI buttons in Settings
+- Cursor sign-in problems show recovery instructions in both Overview and Menu Bar Popover after automatic recovery fails
 - Restore the compact Menu Bar Popover on left click in macOS 27
 
 ## [v0.6.2](https://github.com/md2it/ai-limits/releases/tag/v0.6.2) — 2026-11-14
