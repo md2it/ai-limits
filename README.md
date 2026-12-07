@@ -7,12 +7,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/md2it/ai-limits/releases/download/v0.6.2/AI-Limits-v0.6.2-macos-arm64.dmg"><img src="https://shieldcn.dev/badge/macOS-v0.6.2-grey.svg?logo=apple" alt="Download for macOS"></a>
-  <a href="https://github.com/md2it/ai-limits/releases/download/v0.6.2/AI-Limits-v0.6.2-windows-setup.exe"><img src="https://shieldcn.dev/badge/Windows-v0.6.2-blue.svg?logo=ri:FaWindows" alt="Download for Windows"></a>
-  <a href="https://github.com/md2it/ai-limits/releases/download/v0.6.2/AI-Limits-v0.6.2-linux.AppImage"><img src="https://shieldcn.dev/badge/Linux-v0.6.2-yellow.svg?logo=linux" alt="Download for Linux"></a>
+  <a href="https://github.com/md2it/ai-limits/releases/download/v0.6.3/AI-Limits-v0.6.3-macos-arm64.dmg"><img src="https://shieldcn.dev/badge/macOS-v0.6.3-grey.svg?logo=apple" alt="Download for macOS"></a>
+  <a href="https://github.com/md2it/ai-limits/releases/download/v0.6.3/AI-Limits-v0.6.3-windows-setup.exe"><img src="https://shieldcn.dev/badge/Windows-v0.6.3-blue.svg?logo=ri:FaWindows" alt="Download for Windows"></a>
+  <a href="https://github.com/md2it/ai-limits/releases/download/v0.6.3/AI-Limits-v0.6.3-linux.AppImage"><img src="https://shieldcn.dev/badge/Linux-v0.6.3-yellow.svg?logo=linux" alt="Download for Linux"></a>
 </p>
 
-<p align="center"><a href="https://github.com/md2it/ai-limits/releases/tag/v0.6.2">All downloads</a></p>
+<p align="center"><a href="https://github.com/md2it/ai-limits/releases/tag/v0.6.3">All downloads</a></p>
 
 ---
 
